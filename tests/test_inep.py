@@ -4,6 +4,7 @@ from datetime import date
 
 import duckdb
 import pandas as pd
+import pytest
 
 from pipeline.config import PASTA_FIXTURES
 from pipeline.fontes import inep_censo_escolar, inep_ideb
@@ -71,3 +72,37 @@ def test_extrair_com_fixtures_e_idempotente():
         ).fetchall()
         assert [a for a, _ in anos] == ["2023", "2024"]
         assert sum(n for _, n in anos) == 411
+
+
+def test_censo_sem_escolas_do_to_preserva_ano(monkeypatch):
+    def arquivo(uf):
+        csv = f"NU_ANO_CENSO;CO_UF;QT_MAT_BAS\n2024;{uf};10\n"
+        return _zip("microdados_ed_basica_2024.csv", csv.encode())
+
+    arquivos = iter([arquivo("17"), arquivo("52")])
+    monkeypatch.setattr(inep_censo_escolar, "anos_candidatos", lambda: [2024])
+    monkeypatch.setattr(inep_censo_escolar, "baixar_com_cache", lambda *_: next(arquivos))
+
+    with duckdb.connect() as con:
+        assert inep_censo_escolar.extrair(con) == 1
+        with pytest.raises(ValueError, match="Tocantins"):
+            inep_censo_escolar.extrair(con)
+        assert con.execute("select QT_MAT_BAS from raw.inep_censo_escolas").fetchall() == [("10",)]
+
+
+def test_ideb_sem_municipios_do_to_preserva_edicao_anterior(monkeypatch):
+    def arquivo(uf, edicao):
+        xlsx = io.BytesIO()
+        pd.DataFrame({"SG_UF": [uf]}).to_excel(xlsx, index=False)
+        return _zip("divulgacao.xlsx", xlsx.getvalue()), "teste", edicao
+
+    arquivos = iter([arquivo("TO", 2023), arquivo("GO", 2025)])
+    monkeypatch.setattr(inep_ideb, "ETAPAS", ("anos_iniciais",))
+    monkeypatch.setattr(inep_ideb, "_baixar_edicao_recente", lambda _: next(arquivos))
+
+    with duckdb.connect() as con:
+        assert inep_ideb.extrair(con) == 1
+        with pytest.raises(ValueError, match="Tocantins"):
+            inep_ideb.extrair(con)
+        edicoes = con.execute("select _edicao from raw.inep_ideb_anos_iniciais").fetchall()
+        assert edicoes == [("2023",)]

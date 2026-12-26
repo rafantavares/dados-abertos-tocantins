@@ -69,6 +69,8 @@ def extrair(con: duckdb.DuckDBPyConnection, usar_fixtures: bool = False) -> int:
         else:
             conteudo, url, edicao = _baixar_edicao_recente(etapa)
             df = filtrar_tocantins(ler_planilha(conteudo))
+            if df.empty:
+                raise ValueError(f"IDEB {edicao} ({etapa}) sem municípios do Tocantins")
         total += gravar_particao(
             con,
             f"raw.inep_ideb_{etapa}",

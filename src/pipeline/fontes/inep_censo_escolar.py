@@ -106,6 +106,8 @@ def extrair(con: duckdb.DuckDBPyConnection, usar_fixtures: bool = False) -> int:
             log.warning("censo %s indisponível: %s", ano, erro)
             continue
         df = ler_escolas(conteudo)
+        if df.empty:
+            raise ValueError(f"Censo {ano} sem escolas do Tocantins")
         if "QT_MAT_BAS" not in df.columns:
             log.warning("censo %s sem contagem de matrículas na tabela de escolas", ano)
             continue
